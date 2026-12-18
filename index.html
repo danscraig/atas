@@ -13,12 +13,100 @@
 <link rel="icon" href="icon-192.png" type="image/png" sizes="192x192">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <style>
-  html, body { margin: 0; height: 100%; background: #fff; overflow: hidden; overscroll-behavior: none; touch-action: none; }
+  html, body { margin: 0; height: 100%; background: #fff; overflow: hidden; overscroll-behavior: none; touch-action: none; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; }
   iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; }
+  .hidden { display: none !important; }
+  #lock { position: fixed; inset: 0; background: #f5f4f1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; z-index: 10; color: #1c1b19; }
+  #lock img { width: 84px; height: 84px; border-radius: 20px; }
+  #lock h1 { font-size: 20px; margin: 4px 0 0; }
+  #lock p { margin: 0; color: #6a665f; font-size: 14px; max-width: 280px; }
+  button { font: inherit; font-weight: 600; border: 1px solid transparent; border-radius: 12px; padding: 0 20px; min-height: 48px; background: #7a2e3a; color: #fff; cursor: pointer; }
+  button.sec { background: transparent; color: #6a665f; border: 0; font-weight: 500; font-size: 14px; min-height: 40px; }
+  #oferta { position: fixed; left: 12px; right: 12px; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 5; max-width: 616px; margin: 0 auto; background: #1c1b19; color: #fff; border-radius: 12px; padding: 12px 14px; display: flex; align-items: center; gap: 10px; box-shadow: 0 6px 24px rgba(0,0,0,.25); font-size: 14px; }
+  #oferta span { flex: 1; }
+  #oferta button { min-height: 38px; padding: 0 14px; background: #fff; color: #1c1b19; }
+  #oferta button.sec { background: transparent; color: #cfcac2; }
 </style>
 </head>
 <body>
-<iframe src="https://script.google.com/macros/s/AKfycbyck5btzDPHlbIcHzrFPEqLqb9qQ5CYm6vk2o2oIoCfpaKhxKjOBY6N1KQUjpnXMFqk/exec"
-        title="Atas da Direção" allow="camera; web-share; clipboard-write"></iframe>
+<div id="lock" class="hidden">
+  <img src="icon-192.png" alt="">
+  <h1>Atas da Direção</h1>
+  <p id="lockMsg">Usa o Face ID (ou a impressão digital) para abrir.</p>
+  <button id="bFace">Desbloquear</button>
+  <button id="bPin" class="sec">Usar o PIN em vez disso</button>
+</div>
+<div id="oferta" class="hidden">
+  <span>Abrir esta app com o Face ID / impressão digital?</span>
+  <button id="oSim">Ativar</button>
+  <button id="oNao" class="sec">Agora não</button>
+</div>
+<iframe id="app" title="Atas da Direção" allow="camera; web-share; clipboard-write"></iframe>
+<script>
+(function () {
+  var SRC = 'https://script.google.com/macros/s/AKfycbyck5btzDPHlbIcHzrFPEqLqb9qQ5CYm6vk2o2oIoCfpaKhxKjOBY6N1KQUjpnXMFqk/exec';
+  var K_ID = 'atas_fid', K_PIN = 'atas_fid_pin', K_NAO = 'atas_fid_nao';
+  var fr = document.getElementById('app'), lock = document.getElementById('lock'), oferta = document.getElementById('oferta');
+  var $ = function (i) { return document.getElementById(i); };
+  var suportado = !!(window.PublicKeyCredential && navigator.credentials && navigator.credentials.create);
+  var liberarPin = false, pinRecente = '';
+
+  function b64(buf) { var s = ''; new Uint8Array(buf).forEach(function (c) { s += String.fromCharCode(c); }); return btoa(s); }
+  function deb64(t) { var s = atob(t), u = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; }
+  function rnd(n) { return crypto.getRandomValues(new Uint8Array(n)); }
+  function guardar(k, v) { try { localStorage.setItem(k, v); } catch (e) { } }
+  function ler(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
+  function apagar() { try { localStorage.removeItem(K_ID); localStorage.removeItem(K_PIN); } catch (e) { } }
+
+  function abrirApp(comPin) { liberarPin = !!comPin; lock.classList.add('hidden'); if (!fr.src) fr.src = SRC; }
+
+  function verificar() {
+    return navigator.credentials.get({ publicKey: {
+      challenge: rnd(32), timeout: 60000, userVerification: 'required',
+      allowCredentials: [{ type: 'public-key', id: deb64(ler(K_ID)), transports: ['internal'] }]
+    } });
+  }
+  function desbloquear() {
+    $('bFace').disabled = true;
+    verificar().then(function () { abrirApp(true); })
+      .catch(function () { $('lockMsg').textContent = 'Não foi possível confirmar. Tenta outra vez ou usa o PIN.'; })
+      .then(function () { $('bFace').disabled = false; });
+  }
+  function ativar() {
+    var pin = pinRecente;
+    navigator.credentials.create({ publicKey: {
+      challenge: rnd(32), timeout: 60000,
+      rp: { name: 'Atas da Direção', id: location.hostname },
+      user: { id: rnd(16), name: 'atas', displayName: 'Atas da Direção' },
+      pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+      authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'discouraged' }
+    } }).then(function (c) {
+      guardar(K_ID, b64(c.rawId)); guardar(K_PIN, pin);
+      oferta.classList.add('hidden');
+    }).catch(function () { oferta.classList.add('hidden'); });
+  }
+
+  window.addEventListener('message', function (e) {
+    if (e.source !== fr.contentWindow || !e.data || !e.data.atas) return;
+    var d = e.data;
+    if (d.atas === 'need-pin') {
+      if (liberarPin && ler(K_PIN)) fr.contentWindow.postMessage({ atas: 'pin', pin: ler(K_PIN) }, '*');
+      else fr.contentWindow.postMessage({ atas: 'pin', pin: '' }, '*');
+    } else if (d.atas === 'login' && typeof d.pin === 'string') {
+      pinRecente = d.pin;
+      if (ler(K_ID)) { if (ler(K_PIN) !== d.pin) guardar(K_PIN, d.pin); }  // PIN mudou
+      else if (suportado && !ler(K_NAO)) oferta.classList.remove('hidden');
+    } else if (d.atas === 'bad-pin') { apagar(); }
+  });
+
+  $('bFace').onclick = desbloquear;
+  $('bPin').onclick = function () { abrirApp(false); };
+  $('oSim').onclick = ativar;
+  $('oNao').onclick = function () { guardar(K_NAO, '1'); oferta.classList.add('hidden'); };
+
+  if (suportado && ler(K_ID)) { lock.classList.remove('hidden'); desbloquear(); }
+  else abrirApp(false);
+})();
+</script>
 </body>
 </html>
