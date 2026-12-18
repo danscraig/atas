@@ -86,12 +86,13 @@
     }).catch(function () { oferta.classList.add('hidden'); });
   }
 
+  function origemGoogle(o) { try { return /(^|\.)(googleusercontent|google)\.com$/.test(new URL(o).hostname); } catch (x) { return false; } }
   window.addEventListener('message', function (e) {
-    if (e.source !== fr.contentWindow || !e.data || !e.data.atas) return;
+    // a app corre dentro de 2 molduras do Google: validar pela origem, não pela janela
+    if (!e.data || !e.data.atas || !origemGoogle(e.origin)) return;
     var d = e.data;
     if (d.atas === 'need-pin') {
-      if (liberarPin && ler(K_PIN)) fr.contentWindow.postMessage({ atas: 'pin', pin: ler(K_PIN) }, '*');
-      else fr.contentWindow.postMessage({ atas: 'pin', pin: '' }, '*');
+      e.source.postMessage({ atas: 'pin', pin: (liberarPin && ler(K_PIN)) ? ler(K_PIN) : '' }, '*');
     } else if (d.atas === 'login' && typeof d.pin === 'string') {
       pinRecente = d.pin;
       if (ler(K_ID)) { if (ler(K_PIN) !== d.pin) guardar(K_PIN, d.pin); }  // PIN mudou
